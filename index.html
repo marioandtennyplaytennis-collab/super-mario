@@ -1,0 +1,299 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Super Mario World Mini-Clone</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            background: #222;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            color: white;
+            font-family: 'Courier New', Courier, monospace;
+        }
+        #gameContainer {
+            text-align: center;
+        }
+        canvas {
+            border: 4px solid #fff;
+            box-shadow: 0 0 20px rgba(0,0,0,0.8);
+            background: #5c94fc; /* Classic Mario Sky Blue */
+        }
+        h1 {
+            margin-bottom: 10px;
+            font-size: 24px;
+        }
+        p {
+            margin-top: 10px;
+            color: #aaa;
+        }
+    </style>
+</head>
+<body>
+
+<div id="gameContainer">
+    <h1>SUPER MARIO BROWSER</h1>
+    <canvas id="gameCanvas" width="800" height="400"></canvas>
+    <p>Use Left/Right or A/D to move. Up, W, or Space to Jump.</p>
+</div>
+
+<script>
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+
+// Game Config & State
+const GRAVITY = 0.5;
+let score = 0;
+let gameOver = false;
+let gameWon = false;
+
+// Input tracking
+const keys = {};
+window.addEventListener('keydown', e => keys[e.code] = true);
+window.addEventListener('keyup', e => keys[e.code] = false);
+
+// Player Object
+const player = {
+    x: 50,
+    y: 300,
+    width: 30,
+    height: 40,
+    velocityX: 0,
+    velocityY: 0,
+    speed: 4,
+    jumpForce: 12,
+    grounded: false,
+    color: '#ff2400' // Mario Red
+};
+
+// Level Design (Platforms)
+const platforms = [
+    // Ground
+    { x: 0, y: 360, width: 1200, height: 40, color: '#fc9838' },
+    // Floating blocks
+    { x: 200, y: 260, width: 120, height: 20, color: '#b83418' },
+    { x: 400, y: 180, width: 150, height: 20, color: '#b83418' },
+    { x: 650, y: 240, width: 120, height: 20, color: '#b83418' },
+    // Goal Pipe
+    { x: 1050, y: 280, width: 60, height: 80, color: '#00a800' }
+];
+
+// Collectible Coins
+const coins = [
+    { x: 250, y: 220, radius: 8, collected: false },
+    { x: 430, y: 140, radius: 8, collected: false },
+    { x: 475, y: 140, radius: 8, collected: false },
+    { x: 520, y: 140, radius: 8, collected: false },
+    { x: 700, y: 200, radius: 8, collected: false }
+];
+
+// Enemies (Goombas)
+const enemies = [
+    { x: 450, y: 330, width: 30, height: 30, speed: -1.5, color: '#944200' },
+    { x: 800, y: 330, width: 30, height: 30, speed: -2, color: '#944200' }
+];
+
+// Camera system for side-scrolling
+const camera = {
+    x: 0,
+    minX: 0,
+    maxX: 400
+};
+
+function update() {
+    if (gameOver || gameWon) return;
+
+    // --- Player Movement ---
+    if (keys['ArrowRight'] || keys['KeyD']) {
+        player.velocityX = player.speed;
+    } else if (keys['ArrowLeft'] || keys['KeyA']) {
+        player.velocityX = -player.speed;
+    } else {
+        player.velocityX = 0;
+    }
+
+    if ((keys['ArrowUp'] || keys['KeyW'] || keys['Space']) && player.grounded) {
+        player.velocityY = -player.jumpForce;
+        player.grounded = false;
+    }
+
+    // Apply Gravity
+    player.velocityY += GRAVITY;
+
+    // Update Positions
+    player.x += player.velocityX;
+    player.y += player.velocityY;
+
+    // Prevent moving outside left boundary
+    if (player.x < 0) player.x = 0;
+
+    // --- Camera Tracking ---
+    camera.x = player.x - canvas.width / 4;
+    if (camera.x < camera.minX) camera.x = camera.minX;
+    if (camera.x > camera.maxX) camera.x = camera.maxX;
+
+    // --- Collision Detection (Platforms) ---
+    player.grounded = false;
+    platforms.forEach(plat => {
+        // Check intersections
+        if (player.x < plat.x + plat.width &&
+            player.x + player.width > plat.x &&
+            player.y < plat.y + plat.height &&
+            player.y + player.height > plat.y) {
+            
+            // Calculate overlap from top
+            let overlapY = (player.y + player.height) - plat.y;
+            // If falling down onto platform
+            if (player.velocityY > 0 && overlapY < 15) {
+                player.y -= overlapY;
+                player.velocityY = 0;
+                player.grounded = true;
+            }
+        }
+    });
+
+    // --- Collision Detection (Coins) ---
+    coins.forEach(coin => {
+        if (!coin.collected) {
+            let distX = Math.abs(coin.x - (player.x + player.width/2));
+            let distY = Math.abs(coin.y - (player.y + player.height/2));
+            
+            if (distX < (player.width/2 + coin.radius) && distY < (player.height/2 + coin.radius)) {
+                coin.collected = true;
+                score += 100;
+            }
+        }
+    });
+
+    // --- Enemy Logic & Collisions ---
+    enemies.forEach(enemy => {
+        enemy.x += enemy.speed;
+
+        // Simple enemy patrol boundaries
+        if (enemy.x < 300 || enemy.x > 900) {
+            enemy.speed *= -1;
+        }
+
+        // Collision with player
+        if (player.x < enemy.x + enemy.width &&
+            player.x + player.width > enemy.x &&
+            player.y < enemy.y + enemy.height &&
+            player.y + player.height > enemy.y) {
+            
+            // Did Mario jump on top of the enemy?
+            let overlapY = (player.y + player.height) - enemy.y;
+            if (player.velocityY > 0 && overlapY < 15) {
+                // Kill Enemy
+                enemies.splice(enemies.indexOf(enemy), 1);
+                player.velocityY = -8; // Bounce
+                score += 200;
+            } else {
+                // Mario Dies
+                gameOver = true;
+            }
+        }
+    });
+
+    // --- Win Condition (Reaching the Green Pipe) ---
+    const pipe = platforms[4];
+    if (player.x + player.width > pipe.x && player.x < pipe.x + pipe.width && (player.y + player.height) >= pipe.y) {
+        gameWon = true;
+    }
+}
+
+function render() {
+    // Clear Canvas
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+    ctx.save();
+    // Shift view based on camera
+    ctx.translate(-camera.x, 0);
+
+    // Draw Platforms & Pipe
+    platforms.forEach(plat => {
+        ctx.fillStyle = plat.color;
+        ctx.fillRect(plat.x, plat.y, plat.width, plat.height);
+        
+        // Add a little outline for style
+        ctx.strokeStyle = '#000';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(plat.x, plat.y, plat.width, plat.height);
+    });
+
+    // Draw Coins
+    coins.forEach(coin => {
+        if (!coin.collected) {
+            ctx.beginPath();
+            ctx.arc(coin.x, coin.y, coin.radius, 0, Math.PI * 2);
+            ctx.fillStyle = '#fcc818'; // Gold color
+            ctx.fill();
+            ctx.strokeStyle = '#fff';
+            ctx.stroke();
+            ctx.closePath();
+        }
+    });
+
+    // Draw Enemies
+    enemies.forEach(enemy => {
+        ctx.fillStyle = enemy.color;
+        ctx.fillRect(enemy.x, enemy.y, enemy.width, enemy.height);
+        // Eyes
+        ctx.fillStyle = '#fff';
+        ctx.fillRect(enemy.x + 4, enemy.y + 6, 6, 6);
+        ctx.fillRect(enemy.x + 18, enemy.y + 6, 6, 6);
+    });
+
+    // Draw Player (Mario)
+    ctx.fillStyle = player.color;
+    ctx.fillRect(player.x, player.y, player.width, player.height);
+    
+    // Overall details (Overalls & Cap look)
+    ctx.fillStyle = '#0020c2'; // Blue overalls
+    ctx.fillRect(player.x + 5, player.y + 20, player.width - 10, player.height - 20);
+    ctx.fillStyle = '#fce0a8'; // Skin color face
+    ctx.fillRect(player.x + 10, player.y + 5, player.width - 10, 12);
+    ctx.fillStyle = player.color; // Cap brim
+    ctx.fillRect(player.x + 5, player.y, player.width - 5, 6);
+
+    ctx.restore();
+
+    // --- UI (Static Overhead Text) ---
+    ctx.fillStyle = '#fff';
+    ctx.font = '20px "Courier New"';
+    ctx.fillText(`MARIO   SCORE: ${score}`, 20, 30);
+
+    if (gameOver) {
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.7)';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.fillStyle = '#ff2400';
+        ctx.font = '40px "Courier New"';
+        ctx.fillText("GAME OVER", canvas.width/2 - 100, canvas.height/2);
+    }
+
+    if (gameWon) {
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.7)';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.fillStyle = '#00a800';
+        ctx.font = '40px "Courier New"';
+        ctx.fillText("COURSE CLEAR!", canvas.width/2 - 150, canvas.height/2);
+    }
+}
+
+// Game Loop
+function loop() {
+    update();
+    render();
+    requestAnimationFrame(loop);
+}
+
+// Start the game
+loop();
+</script>
+
+</body>
+</html>
